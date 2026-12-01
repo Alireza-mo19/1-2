@@ -141,6 +141,102 @@ public:
         return it->second.snapshot;
     }
 
+    bool hasUncommittedChanges() const {
+        int cur = currentHeadCommitId();
+        auto lastSnapshot = getSnapshot(cur);
+
+        for (const auto& [path, content] : staging) {
+            if (!lastSnapshot.count(path)) return true;
+            if (lastSnapshot.at(path) != content) return true;
+        }
+        for (const auto& [path, content] : lastSnapshot) {
+            if (!staging.count(path)) return true;
+        }
+
+        for (const auto& [path, content] : working) {
+            if (staging.count(path) && staging.at(path) != content) return true;
+        }
+        for (const auto& [path, content] : staging) {
+            if (!working.count(path)) return true;
+        }
+
+        for (const auto& [path, content] : working) {
+            if (!staging.count(path)) return true;
+        }
+
+        return false;
+    }
+
+    // ============================================================
+    //  STATUS
+    // ============================================================
+    void status() const {
+        if (!isInitialized) throw GitException("not a git repository");
+
+        int cur = currentHeadCommitId();
+        auto lastSnapshot = getSnapshot(cur);
+
+        // ۱. شاخه جاری
+        if (head.mode == HeadMode::Detached)
+            std::cout << "HEAD detached at " << head.commitId << "\n";
+        else
+            std::cout << "On branch " << head.branchName << "\n";
+
+        // ۲. Staged changes
+        std::map<std::string, std::string> staged;
+        for (const auto& [path, content] : staging) {
+            if (!lastSnapshot.count(path)) staged[path] = "new file";
+            else if (lastSnapshot.at(path) != content) staged[path] = "modified";
+        }
+        for (const auto& [path, content] : lastSnapshot) {
+            if (!staging.count(path)) staged[path] = "deleted";
+        }
+
+        // ۳. Modified (not staged)
+        std::map<std::string, std::string> modified;
+        for (const auto& [path, content] : working) {
+            if (staging.count(path)) {
+                if (staging.at(path) != content) modified[path] = "modified";
+            }
+        }
+        for (const auto& [path, content] : staging) {
+            if (!working.count(path)) modified[path] = "deleted";
+        }
+
+        // ۴. Untracked
+        std::set<std::string> untracked;
+        for (const auto& [path, content] : working) {
+            if (!staging.count(path)) untracked.insert(path);
+        }
+
+        // چاپ
+        bool anyChange = false;
+
+        if (!staged.empty()) {
+            anyChange = true;
+            std::cout << "\nStaged changes:\n";
+            for (const auto& [path, type] : staged)
+                std::cout << "  " << type << ": " << path << "\n";
+        }
+
+        if (!modified.empty()) {
+            anyChange = true;
+            std::cout << "\nModified (not staged):\n";
+            for (const auto& [path, type] : modified)
+                std::cout << "  " << type << ": " << path << "\n";
+        }
+
+        if (!untracked.empty()) {
+            anyChange = true;
+            std::cout << "\nUntracked files:\n";
+            for (const auto& path : untracked)
+                std::cout << "  " << path << "\n";
+        }
+
+        if (!anyChange)
+            std::cout << "nothing to commit, working tree clean\n";
+    }
+
     void listBranches() const {
         if (!isInitialized) throw GitException("not a git repository");
         for (const auto& [name, br] : branches) {
@@ -281,6 +377,9 @@ public:
             return;
         }
 
+        if (hasUncommittedChanges())
+            throw GitException("cannot checkout: you have uncommitted changes. commit or discard them first");
+
         int targetCommit = branches[name].headCommitId;
         std::map<std::string, std::vector<std::string>> targetSnapshot;
         if (targetCommit != 0 && commits.count(targetCommit))
@@ -306,6 +405,9 @@ public:
         if (!isInitialized) throw GitException("not a git repository");
         if (mergeState.active) throw GitException("cannot checkout: merge in progress");
         if (!commits.count(commitId)) throw GitException("commit " + std::to_string(commitId) + " not found");
+
+        if (hasUncommittedChanges())
+            throw GitException("cannot checkout: you have uncommitted changes. commit or discard them first");
 
         auto targetSnapshot = commits.at(commitId).snapshot;
 
@@ -359,6 +461,9 @@ public:
         if (head.mode == HeadMode::Detached) throw GitException("cannot merge in detached HEAD");
         if (!branches.count(targetBranch))
             throw GitException("branch '" + targetBranch + "' not found");
+
+        if (hasUncommittedChanges())
+            throw GitException("cannot merge: you have uncommitted changes. commit or discard them first");
 
         int curId = currentHeadCommitId();
         int tgtId = branches[targetBranch].headCommitId;
@@ -602,6 +707,9 @@ int main() {
             }
             else if (t[0] == "git" && t.size() == 2 && t[1] == "log") {
                 repo.log();
+            }
+            else if (t[0] == "git" && t.size() == 2 && t[1] == "status") {
+                repo.status();
             }
             else if (t[0] == "git" && t.size() >= 2 && t[1] == "checkout") {
                 if (t.size() != 3) throw GitException("usage: git checkout <branch|commit_id>");
