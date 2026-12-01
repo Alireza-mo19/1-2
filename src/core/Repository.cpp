@@ -134,27 +134,28 @@ void Repository::status() const {
         if (!staging.count(path)) untracked.insert(path);
     }
 
-    bool anyChange = false;
+    // چاپ بخش‌ها
     if (!staged.empty()) {
-        anyChange = true;
         std::cout << "\nStaged changes:\n";
         for (const auto& [path, type] : staged)
             std::cout << "  " << type << ": " << path << "\n";
     }
     if (!modified.empty()) {
-        anyChange = true;
         std::cout << "\nModified (not staged):\n";
         for (const auto& [path, type] : modified)
             std::cout << "  " << type << ": " << path << "\n";
     }
     if (!untracked.empty()) {
-        anyChange = true;
         std::cout << "\nUntracked files:\n";
         for (const auto& path : untracked)
             std::cout << "  " << path << "\n";
     }
-    if (!anyChange)
+
+    // پیام نهایی (طبق سند)
+    if (staged.empty() && modified.empty() && untracked.empty())
         std::cout << "nothing to commit, working tree clean\n";
+    else if (staged.empty())
+        std::cout << "no changes added to commit\n";
 }
 
 void Repository::listBranches() const {
@@ -234,7 +235,24 @@ void Repository::commit(const std::string& message) {
         return;
     }
 
-    if (staging.empty()) throw GitException("nothing to commit");
+    // چک: staging با آخرین کامیت تفاوتی داره؟ (طبق سند)
+    int curId = currentHeadCommitId();
+    auto lastSnapshot = getSnapshot(curId);
+    bool stagingDiffers = false;
+    for (const auto& [path, content] : staging) {
+        if (!lastSnapshot.count(path)) { stagingDiffers = true; break; }
+        if (lastSnapshot.at(path) != content) { stagingDiffers = true; break; }
+    }
+    for (const auto& [path, content] : lastSnapshot) {
+        if (!staging.count(path)) { stagingDiffers = true; break; }
+    }
+
+    if (!stagingDiffers) {
+        if (hasUncommittedChanges())
+            throw GitException("no changes added to commit");
+        else
+            throw GitException("nothing to commit, working tree clean");
+    }
 
     Commit c;
     c.id = nextCommitId++;
