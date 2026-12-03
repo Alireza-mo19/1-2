@@ -677,7 +677,11 @@ private:
             throw CommandError("git commit: user identity is not set (use git config user.name / user.email)");
         }
         if (repo.indexMatchesHead()) {
-            std::cout << "nothing to commit, working tree clean" << std::endl;
+            if (workingTreeIsClean(repo)) {
+                std::cout << "nothing to commit, working tree clean" << std::endl;
+            } else {
+                std::cout << "no changes added to commit" << std::endl;
+            }
             return;
         }
 
@@ -687,7 +691,25 @@ private:
         repo.addCommit(commit);
         std::cout << "[" << repo.branch() << " " << id << "] " << message << std::endl;
     }
-
+        // True when no file under the repository differs from the last commit.
+    bool workingTreeIsClean(GitRepository& repo) {
+        std::vector<std::vector<std::string> > files;
+        fs_.collectFiles(repo.rootPath(), files);
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            const std::vector<std::string>* headLines =
+                repo.headFile(relativePath(repo.rootPath(), files[i]));
+            if (headLines == nullptr) return false;
+            if (*headLines != fs_.readFileAt(files[i])) return false;
+        }
+        for (std::size_t i = 0; i < repo.head().size(); ++i) {
+            std::vector<std::string> absPath = repo.rootPath();
+            for (std::size_t j = 0; j < repo.head()[i].path().size(); ++j) {
+                absPath.push_back(repo.head()[i].path()[j]);
+            }
+            if (!fs_.fileExists(absPath)) return false;
+        }
+        return true;
+    }
     static std::string currentTime() {
         std::time_t now = std::time(nullptr);
         std::tm* parts = std::localtime(&now);
