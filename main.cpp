@@ -84,6 +84,26 @@ public:
         return path;
     }
     const std::vector<std::string>& currentDirectoryPath() const { return cwd_; }
+        bool fileExists(const std::vector<std::string>& path) {
+        if (path.empty()) return false;
+        Directory* dir = directoryAt(parentOf(path));
+        if (dir == nullptr) return false;
+        return dir->findFile(path.back()) != nullptr;
+    }
+
+    bool directoryExists(const std::vector<std::string>& path) {
+        return directoryAt(path) != nullptr;
+    }
+
+    std::vector<std::string> readFileAt(const std::vector<std::string>& path) {
+        std::vector<std::string> lines;
+        if (path.empty()) return lines;
+        Directory* dir = directoryAt(parentOf(path));
+        if (dir == nullptr) return lines;
+        File* file = dir->findFile(path.back());
+        if (file == nullptr) return lines;
+        return file->lines();
+    }
     void makeDirectory(const std::string& name) {
         if (!isValidName(name)) throw CommandError("mkdir: invalid directory name: " + name);
         Directory* dir = currentDirectory();
@@ -243,6 +263,11 @@ private:
             }
         }
     }
+    static std::vector<std::string> parentOf(const std::vector<std::string>& path) {
+        std::vector<std::string> parent;
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) parent.push_back(path[i]);
+        return parent;
+    }
     Directory root_;
     std::vector<std::string> cwd_;  // empty means the root directory
 };
@@ -263,6 +288,61 @@ private:
     std::string email_;
 };
 // One repository: where its root is and which branch HEAD points to.
+// One file inside a snapshot; the path is relative to the repository root.
+class FileSnapshot {
+public:
+    FileSnapshot(const std::vector<std::string>& path, const std::vector<std::string>& lines)
+        : path_(path), lines_(lines) {}
+
+    const std::vector<std::string>& path() const { return path_; }
+    const std::vector<std::string>& lines() const { return lines_; }
+
+private:
+    std::vector<std::string> path_;
+    std::vector<std::string> lines_;
+};
+
+// The staging area: what the next commit will contain.
+class Index {
+public:
+    bool has(const std::vector<std::string>& path) const {
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            if (entries_[i].path() == path) return true;
+        }
+        return false;
+    }
+
+    const std::vector<std::string>* find(const std::vector<std::string>& path) const {
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            if (entries_[i].path() == path) return &entries_[i].lines();
+        }
+        return nullptr;
+    }
+
+    void set(const std::vector<std::string>& path, const std::vector<std::string>& lines) {
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            if (entries_[i].path() == path) {
+                entries_[i] = FileSnapshot(path, lines);
+                return;
+            }
+        }
+        entries_.push_back(FileSnapshot(path, lines));
+    }
+
+    void remove(const std::vector<std::string>& path) {
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            if (entries_[i].path() == path) {
+                entries_.erase(entries_.begin() + i);
+                return;
+            }
+        }
+    }
+
+    const std::vector<FileSnapshot>& entries() const { return entries_; }
+
+private:
+    std::vector<FileSnapshot> entries_;
+};
 class GitRepository {
 public:
     explicit GitRepository(const std::vector<std::string>& rootPath)
@@ -270,10 +350,12 @@ public:
 
     const std::vector<std::string>& rootPath() const { return rootPath_; }
     const std::string& branch() const { return branch_; }
+    Index& index() { return index_; }
 
 private:
     std::vector<std::string> rootPath_;
     std::string branch_;
+    Index index_;
 };
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
@@ -438,10 +520,44 @@ private:
             std::cout << "Initialized empty Git repository in " << fs_.currentPath() << std::endl;
             return true;
         }
-        if (currentRepositoryIndex() < 0) throw CommandError("git " + sub + ": not a git repository");
+        int repoIndex = currentRepositoryIndex();
+        if (repoIndex < 0) throw CommandError("git " + sub + ": not a git repository");
+        GitRepository& repo = repositories_[repoIndex];
+
+        if (sub == "add") {
+            if (args.size() != 2) throw CommandError("git add: usage: git add <FILE_NAME>");
+            stageFile(repo, args[1]);
+            return true;
+        }
+
         throw CommandError("git: unknown command: " + sub);
     }
-        // Index of the repository that contains the current directory, or -1.
+        void stageFile(GitRepository& repo, const std::string& name) {
+        std::vector<std::string> absPath = fs_.currentDirectoryPath();
+        absPath.push_back(name);
+        std::vector<std::string> relPath = relativePath(repo.rootPath(), absPath);
+
+        if (fs_.fileExists(absPath)) {
+            repo.index().set(relPath, fs_.readFileAt(absPath));
+            return;
+        }
+        if (fs_.directoryExists(absPath)) {
+            throw CommandError("git add: '" + name + "' is a directory (use git add .)");
+        }
+        if (repo.index().has(relPath)) {
+            repo.index().remove(relPath);   // a tracked file was deleted from the working directory
+            return;
+        }
+        throw CommandError("git add: pathspec did not match any files: " + name);
+    }
+
+    static std::vector<std::string> relativePath(const std::vector<std::string>& root,
+        const std::vector<std::string>& path) {
+        std::vector<std::string> rel;
+        for (std::size_t i = root.size(); i < path.size(); ++i) rel.push_back(path[i]);
+        return rel;
+    }
+    // Index of the repository that contains the current directory, or -1.
     int currentRepositoryIndex() const {
         const std::vector<std::string>& path = fs_.currentDirectoryPath();
         for (std::size_t i = 0; i < repositories_.size(); ++i) {
