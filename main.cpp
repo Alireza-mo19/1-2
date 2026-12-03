@@ -245,7 +245,22 @@ private:
     Directory root_;
     std::vector<std::string> cwd_;  // empty means the root directory
 };
+// Author information used by every commit (system-wide, not per repository).
+class GitConfig {
+public:
+    void setName(const std::string& name) { name_ = name; }
+    void setEmail(const std::string& email) { email_ = email; }
 
+    const std::string& name() const { return name_; }
+    const std::string& email() const { return email_; }
+
+    bool hasName() const { return !name_.empty(); }
+    bool hasEmail() const { return !email_.empty(); }
+
+private:
+    std::string name_;
+    std::string email_;
+};
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
 class CommandLine {
@@ -375,6 +390,7 @@ private:
             fs_.removeFile(args[0]);
             return true;
         }
+        if (command == "git") return executeGit(args);
         throw CommandError("command not found: " + command);
     }
 
@@ -386,8 +402,24 @@ private:
         if (expected != 1) message += "s";
         throw CommandError(message);
     }
+    bool executeGit(const std::vector<std::string>& args) {
+        if (args.empty()) throw CommandError("git: missing subcommand");
+        const std::string& sub = args[0];
 
+        if (sub == "config") {
+            if (args.size() != 3) {
+                throw CommandError("git config: usage: git config <user.name|user.email> \"<VALUE>\"");
+            }
+            if (args[1] == "user.name") config_.setName(args[2]);
+            else if (args[1] == "user.email") config_.setEmail(args[2]);
+            else throw CommandError("git config: unsupported key: " + args[1]);
+            return true;
+        }
+
+        throw CommandError("git: unknown command: " + sub);
+    }
     VirtualFileSystem fs_;
+    GitConfig config_;
 };
 
 } // namespace
