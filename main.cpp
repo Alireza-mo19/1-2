@@ -116,7 +116,8 @@ public:
         }
         cwd_ = next;
     }
-        std::vector<std::string> listNames() {
+        std::vector<std::string>
+        listNames() {
         Directory* dir = currentDirectory();
         std::vector<std::string> names;
         for (std::size_t i = 0; i < dir->directories().size(); ++i) {
@@ -127,6 +128,12 @@ public:
         }
         sortNames(names);
         return names;
+    }
+    void createFile(const std::string& name) {
+        if (!isValidName(name)) throw CommandError("touch: invalid file name: " + name);
+        Directory* dir = currentDirectory();
+        if (dir->contains(name)) throw CommandError("touch: '" + name + "' already exists");
+        dir->addFile(name);
     }
 private:
         Directory* currentDirectory() {
@@ -289,6 +296,11 @@ private:
             requireArgCount(command, args, 0);
             std::vector<std::string> names = fs_.listNames();
             for (std::size_t i = 0; i < names.size(); ++i) std::cout << names[i] << std::endl;
+            return true;
+        }
+        if (command == "touch") {
+            requireArgCount(command, args, 1);
+            fs_.createFile(args[0]);
             return true;
         }
         throw CommandError("command not found: " + command);
