@@ -89,6 +89,33 @@ public:
         if (dir->contains(name)) throw CommandError("mkdir: '" + name + "' already exists");
         dir->addDirectory(name);
     }
+        void changeDirectory(const std::string& path) {
+        std::vector<std::string> next;
+        if (!path.empty() && path[0] == '/') {
+            // absolute path: start again from the root
+        } else {
+            next = cwd_;
+        }
+
+        std::vector<std::string> parts = splitPath(path);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const std::string& part = parts[i];
+            if (part.empty() || part == ".") continue;
+            if (part == "..") {
+                if (!next.empty()) next.pop_back();
+                continue;
+            }
+            Directory* dir = directoryAt(next);
+            if (dir == nullptr || dir->findDirectory(part) == nullptr) {
+                if (dir != nullptr && dir->findFile(part) != nullptr) {
+                    throw CommandError("cd: not a directory: " + path);
+                }
+                throw CommandError("cd: no such directory: " + path);
+            }
+            next.push_back(part);
+        }
+        cwd_ = next;
+    }
 private:
         Directory* currentDirectory() {
         return directoryAt(cwd_);
@@ -114,6 +141,20 @@ private:
             if (!ok) return false;
         }
         return true;
+    }
+        static std::vector<std::string> splitPath(const std::string& path) {
+        std::vector<std::string> parts;
+        std::string current;
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            if (path[i] == '/') {
+                parts.push_back(current);
+                current.clear();
+            } else {
+                current += path[i];
+            }
+        }
+        parts.push_back(current);
+        return parts;
     }
     Directory root_;
     std::vector<std::string> cwd_;  // empty means the root directory
@@ -208,9 +249,14 @@ private:
             std::cout << fs_.currentPath() << std::endl;
             return true;
         }
-                if (command == "mkdir") {
+            if (command == "mkdir") {
             requireArgCount(command, args, 1);
             fs_.makeDirectory(args[0]);
+            return true;
+        }
+        if (command == "cd") {
+            requireArgCount(command, args, 1);
+            fs_.changeDirectory(args[0]);
             return true;
         }
         throw CommandError("command not found: " + command);
