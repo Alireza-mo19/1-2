@@ -610,6 +610,11 @@ private:
             unstageFile(repo, args[1]);
             return true;
         }
+        if (sub == "log") {
+            if (args.size() != 1) throw CommandError("git log: takes no arguments");
+            printLog(repo);
+            return true;
+        }
         if (sub == "status") {
             if (args.size() != 1) throw CommandError("git status: takes no arguments");
             printStatus(repo);
@@ -657,6 +662,21 @@ private:
             return;
         }
         throw CommandError("git reset: '" + name + "' does not match any tracked file");
+    }
+        void printLog(GitRepository& repo) {
+        if (repo.commits().empty()) throw CommandError("git log: no commits yet");
+
+        std::size_t lastIndex = repo.commits().size() - 1;
+        for (std::size_t i = repo.commits().size(); i > 0; --i) {
+            const Commit& commit = repo.commits()[i - 1];
+            if (i - 1 != lastIndex) std::cout << std::endl;
+            std::cout << "commit " << commit.id() << std::endl;
+            std::cout << "Author: " << commit.authorName() << " <" << commit.authorEmail() << ">"
+                      << std::endl;
+            std::cout << "Date: " << commit.date() << std::endl;
+            std::cout << std::endl;
+            std::cout << "    " << commit.message() << std::endl;
+        }
     }
     void printStatus(GitRepository& repo) {
         std::cout << "On branch " << repo.branch() << std::endl;
