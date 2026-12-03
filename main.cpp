@@ -83,6 +83,7 @@ public:
         for (std::size_t i = 0; i < cwd_.size(); ++i) path += "/" + cwd_[i];
         return path;
     }
+    const std::vector<std::string>& currentDirectoryPath() const { return cwd_; }
     void makeDirectory(const std::string& name) {
         if (!isValidName(name)) throw CommandError("mkdir: invalid directory name: " + name);
         Directory* dir = currentDirectory();
@@ -261,6 +262,19 @@ private:
     std::string name_;
     std::string email_;
 };
+// One repository: where its root is and which branch HEAD points to.
+class GitRepository {
+public:
+    explicit GitRepository(const std::vector<std::string>& rootPath)
+        : rootPath_(rootPath), branch_("main") {}
+
+    const std::vector<std::string>& rootPath() const { return rootPath_; }
+    const std::string& branch() const { return branch_; }
+
+private:
+    std::vector<std::string> rootPath_;
+    std::string branch_;
+};
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
 class CommandLine {
@@ -415,11 +429,38 @@ private:
             else throw CommandError("git config: unsupported key: " + args[1]);
             return true;
         }
-
+        if (sub == "init") {
+            if (args.size() != 1) throw CommandError("git init: takes no arguments");
+            if (currentRepositoryIndex() >= 0) {
+                throw CommandError("git init: a repository already exists here or in a parent directory");
+            }
+            repositories_.push_back(GitRepository(fs_.currentDirectoryPath()));
+            std::cout << "Initialized empty Git repository in " << fs_.currentPath() << std::endl;
+            return true;
+        }
+        if (currentRepositoryIndex() < 0) throw CommandError("git " + sub + ": not a git repository");
         throw CommandError("git: unknown command: " + sub);
+    }
+        // Index of the repository that contains the current directory, or -1.
+    int currentRepositoryIndex() const {
+        const std::vector<std::string>& path = fs_.currentDirectoryPath();
+        for (std::size_t i = 0; i < repositories_.size(); ++i) {
+            if (isPrefix(repositories_[i].rootPath(), path)) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    static bool isPrefix(const std::vector<std::string>& prefix,
+                         const std::vector<std::string>& path) {
+        if (prefix.size() > path.size()) return false;
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            if (prefix[i] != path[i]) return false;
+        }
+        return true;
     }
     VirtualFileSystem fs_;
     GitConfig config_;
+    std::vector<GitRepository> repositories_;
 };
 
 } // namespace
