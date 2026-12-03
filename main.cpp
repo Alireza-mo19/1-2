@@ -161,6 +161,18 @@ public:
         }
         file->lines().push_back(text);
     }
+        std::vector<std::string> readFile(const std::string& name) {
+        if (!isValidName(name)) throw CommandError("cat: invalid file name: " + name);
+        Directory* dir = currentDirectory();
+        File* file = dir->findFile(name);
+        if (file == nullptr) {
+            if (dir->findDirectory(name) != nullptr) {
+                throw CommandError("cat: '" + name + "' is a directory");
+            }
+            throw CommandError("cat: no such file: " + name);
+        }
+        return file->lines();
+    }
 private:
         Directory* currentDirectory() {
         return directoryAt(cwd_);
@@ -335,6 +347,12 @@ private:
             }
             if (args[1] == ">") fs_.writeFile(args[2], args[0]);
             else fs_.appendFile(args[2], args[0]);
+            return true;
+        }
+        if (command == "cat") {
+            requireArgCount(command, args, 1);
+            std::vector<std::string> lines = fs_.readFile(args[0]);
+            for (std::size_t i = 0; i < lines.size(); ++i) std::cout << lines[i] << std::endl;
             return true;
         }
         throw CommandError("command not found: " + command);
