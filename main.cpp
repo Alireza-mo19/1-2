@@ -173,6 +173,21 @@ public:
         }
         return file->lines();
     }
+    void removeFile(const std::string& name) {
+        if (!isValidName(name)) throw CommandError("rm: invalid file name: " + name);
+        Directory* dir = currentDirectory();
+        std::vector<File>& files = dir->files();
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            if (files[i].name() == name) {
+                files.erase(files.begin() + i);
+                return;
+            }
+        }
+        if (dir->findDirectory(name) != nullptr) {
+            throw CommandError("rm: '" + name + "' is a directory");
+        }
+        throw CommandError("rm: no such file: " + name);
+    }
 private:
         Directory* currentDirectory() {
         return directoryAt(cwd_);
@@ -353,6 +368,11 @@ private:
             requireArgCount(command, args, 1);
             std::vector<std::string> lines = fs_.readFile(args[0]);
             for (std::size_t i = 0; i < lines.size(); ++i) std::cout << lines[i] << std::endl;
+            return true;
+        }
+        if (command == "rm") {
+            requireArgCount(command, args, 1);
+            fs_.removeFile(args[0]);
             return true;
         }
         throw CommandError("command not found: " + command);
