@@ -831,12 +831,19 @@ private:
         return rel;
     }
     // Index of the repository that contains the current directory, or -1.
+    // Index of the closest repository that contains the current directory, or -1.
     int currentRepositoryIndex() const {
         const std::vector<std::string>& path = fs_.currentDirectoryPath();
+        int best = -1;
+        std::size_t bestLength = 0;
         for (std::size_t i = 0; i < repositories_.size(); ++i) {
-            if (isPrefix(repositories_[i].rootPath(), path)) return static_cast<int>(i);
+            if (!isPrefix(repositories_[i].rootPath(), path)) continue;
+            if (best < 0 || repositories_[i].rootPath().size() > bestLength) {
+                best = static_cast<int>(i);
+                bestLength = repositories_[i].rootPath().size();
+            }
         }
-        return -1;
+        return best;
     }
 
     static bool isPrefix(const std::vector<std::string>& prefix,
