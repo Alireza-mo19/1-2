@@ -663,6 +663,7 @@ private:
 
         std::vector<StatusItem> staged;
         std::vector<StatusItem> modified;
+        std::vector<StatusItem> untracked;
         // The staging area compared with the last commit.
         for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
             const FileSnapshot& entry = repo.index().entries()[i];
@@ -703,7 +704,19 @@ private:
         }
         sortStatusItems(modified);
         printSection("Modified (not staged):", modified, true);
-        if (staged.empty() && modified.empty() && workingTreeIsClean(repo)) {
+                // Files on disk that are not in the staging area.
+        std::vector<std::vector<std::string> > files;
+        fs_.collectFiles(repo.rootPath(), files);
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            std::vector<std::string> relPath = relativePath(repo.rootPath(), files[i]);
+            if (repo.index().has(relPath)) continue;
+            StatusItem item;
+            item.path = joinPath(relPath);
+            untracked.push_back(item);
+        }
+        sortStatusItems(untracked);
+        printSection("Untracked files:", untracked, false);
+            if (staged.empty() && modified.empty() && untracked.empty()) {
             std::cout << "nothing to commit, working tree clean" << std::endl;
         }
     }
