@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
+#include <ctime>
 
 namespace {
 
@@ -359,6 +360,32 @@ public:
 private:
     std::vector<FileSnapshot> entries_;
 };
+// One commit: id, parent, author, date, message and the snapshot of its files.
+class Commit {
+public:
+    Commit(int id, int parentId, const std::string& message, const std::string& authorName,
+           const std::string& authorEmail, const std::string& date,
+           const std::vector<FileSnapshot>& files)
+        : id_(id), parentId_(parentId), message_(message), authorName_(authorName),
+          authorEmail_(authorEmail), date_(date), files_(files) {}
+
+    int id() const { return id_; }
+    int parentId() const { return parentId_; }
+    const std::string& message() const { return message_; }
+    const std::string& authorName() const { return authorName_; }
+    const std::string& authorEmail() const { return authorEmail_; }
+    const std::string& date() const { return date_; }
+    const std::vector<FileSnapshot>& files() const { return files_; }
+
+private:
+    int id_;
+    int parentId_;
+    std::string message_;
+    std::string authorName_;
+    std::string authorEmail_;
+    std::string date_;
+    std::vector<FileSnapshot> files_;
+};
 class GitRepository {
 public:
     explicit GitRepository(const std::vector<std::string>& rootPath)
@@ -380,12 +407,30 @@ public:
         }
         return nullptr;
     }
+        const std::vector<FileSnapshot>& head() const { return head_; }
+    const std::vector<Commit>& commits() const { return commits_; }
+    int lastCommitId() const { return commits_.empty() ? 0 : commits_.back().id(); }
 
+    void addCommit(const Commit& commit) {
+        commits_.push_back(commit);
+        head_ = commit.files();
+    }
+
+    bool indexMatchesHead() const {
+        if (index_.entries().size() != head_.size()) return false;
+        for (std::size_t i = 0; i < index_.entries().size(); ++i) {
+            const std::vector<std::string>* lines = headFile(index_.entries()[i].path());
+            if (lines == nullptr) return false;
+            if (*lines != index_.entries()[i].lines()) return false;
+        }
+        return true;
+    }
 private:
     std::vector<std::string> rootPath_;
     std::string branch_;
     Index index_;
     std::vector<FileSnapshot> head_;   // files of the last commit
+    std::vector<Commit> commits_;
 };
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
@@ -565,6 +610,13 @@ private:
             unstageFile(repo, args[1]);
             return true;
         }
+        if (sub == "commit") {
+            if (args.size() != 3 || args[1] != "-m") {
+                throw CommandError("git commit: usage: git commit -m \"<MESSAGE>\"");
+            }
+            commitChanges(repo, args[2]);
+            return true;
+        }
         throw CommandError("git: unknown command: " + sub);
     }
         void stageFile(GitRepository& repo, const std::string& name) {
@@ -619,6 +671,29 @@ private:
             if (!fs_.fileExists(absPath)) deleted.push_back(entryPath);
         }
         for (std::size_t i = 0; i < deleted.size(); ++i) repo.index().remove(deleted[i]);
+    }
+        void commitChanges(GitRepository& repo, const std::string& message) {
+        if (!config_.hasName() || !config_.hasEmail()) {
+            throw CommandError("git commit: user identity is not set (use git config user.name / user.email)");
+        }
+        if (repo.indexMatchesHead()) {
+            std::cout << "nothing to commit, working tree clean" << std::endl;
+            return;
+        }
+
+        int id = repo.lastCommitId() + 1;
+        Commit commit(id, repo.lastCommitId(), message, config_.name(), config_.email(),
+                      currentTime(), repo.index().entries());
+        repo.addCommit(commit);
+        std::cout << "[" << repo.branch() << " " << id << "] " << message << std::endl;
+    }
+
+    static std::string currentTime() {
+        std::time_t now = std::time(nullptr);
+        std::tm* parts = std::localtime(&now);
+        char buffer[32];
+        std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", parts);
+        return std::string(buffer);
     }
     static std::vector<std::string> relativePath(const std::vector<std::string>& root,
         const std::vector<std::string>& path) {
