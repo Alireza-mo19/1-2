@@ -83,8 +83,38 @@ public:
         for (std::size_t i = 0; i < cwd_.size(); ++i) path += "/" + cwd_[i];
         return path;
     }
-
+    void makeDirectory(const std::string& name) {
+        if (!isValidName(name)) throw CommandError("mkdir: invalid directory name: " + name);
+        Directory* dir = currentDirectory();
+        if (dir->contains(name)) throw CommandError("mkdir: '" + name + "' already exists");
+        dir->addDirectory(name);
+    }
 private:
+        Directory* currentDirectory() {
+        return directoryAt(cwd_);
+    }
+
+    // Walks from the root through the given list of names.
+    Directory* directoryAt(const std::vector<std::string>& path) {
+        Directory* dir = &root_;
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            Directory* next = dir->findDirectory(path[i]);
+            if (next == nullptr) return nullptr;
+            dir = next;
+        }
+        return dir;
+    }
+
+    static bool isValidName(const std::string& name) {
+        if (name.empty() || name == "." || name == "..") return false;
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            char c = name[i];
+            bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
     Directory root_;
     std::vector<std::string> cwd_;  // empty means the root directory
 };
@@ -178,7 +208,11 @@ private:
             std::cout << fs_.currentPath() << std::endl;
             return true;
         }
-
+                if (command == "mkdir") {
+            requireArgCount(command, args, 1);
+            fs_.makeDirectory(args[0]);
+            return true;
+        }
         throw CommandError("command not found: " + command);
     }
 
