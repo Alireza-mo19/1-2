@@ -610,6 +610,11 @@ private:
             unstageFile(repo, args[1]);
             return true;
         }
+        if (sub == "status") {
+            if (args.size() != 1) throw CommandError("git status: takes no arguments");
+            printStatus(repo);
+            return true;
+        }
         if (sub == "commit") {
             if (args.size() != 3 || args[1] != "-m") {
                 throw CommandError("git commit: usage: git commit -m \"<MESSAGE>\"");
@@ -638,7 +643,8 @@ private:
         throw CommandError("git add: pathspec did not match any files: " + name);
     }
             void unstageFile(GitRepository& repo, const std::string& name) {
-        std::vector<std::string> absPath = fs_.currentDirectoryPath();
+        
+                std::vector<std::string> absPath = fs_.currentDirectoryPath();
         absPath.push_back(name);
         std::vector<std::string> relPath = relativePath(repo.rootPath(), absPath);
 
@@ -651,6 +657,75 @@ private:
             return;
         }
         throw CommandError("git reset: '" + name + "' does not match any tracked file");
+    }
+            void printStatus(GitRepository& repo) {
+        std::cout << "On branch " << repo.branch() << std::endl;
+
+        std::vector<StatusItem> staged;
+
+        // The staging area compared with the last commit.
+        for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
+            const FileSnapshot& entry = repo.index().entries()[i];
+            const std::vector<std::string>* headLines = repo.headFile(entry.path());
+            StatusItem item;
+            item.path = joinPath(entry.path());
+            if (headLines == nullptr) item.change = "new file";
+            else if (*headLines != entry.lines()) item.change = "modified";
+            else continue;
+            staged.push_back(item);
+        }
+        for (std::size_t i = 0; i < repo.head().size(); ++i) {
+            if (repo.index().has(repo.head()[i].path())) continue;
+            StatusItem item;
+            item.path = joinPath(repo.head()[i].path());
+            item.change = "deleted";
+            staged.push_back(item);
+        }
+        sortStatusItems(staged);
+        printSection("Staged changes:", staged, true);
+
+        if (staged.empty() && workingTreeIsClean(repo)) {
+            std::cout << "nothing to commit, working tree clean" << std::endl;
+        }
+    }
+
+    struct StatusItem {
+        std::string path;
+        std::string change;
+    };
+
+    static std::string joinPath(const std::vector<std::string>& parts) {
+        std::string text;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (i > 0) text += "/";
+            text += parts[i];
+        }
+        return text;
+    }
+
+    static void sortStatusItems(std::vector<StatusItem>& items) {
+        for (std::size_t i = 0; i + 1 < items.size(); ++i) {
+            std::size_t smallest = i;
+            for (std::size_t j = i + 1; j < items.size(); ++j) {
+                if (items[j].path < items[smallest].path) smallest = j;
+            }
+            if (smallest != i) {
+                StatusItem temp = items[i];
+                items[i] = items[smallest];
+                items[smallest] = temp;
+            }
+        }
+    }
+
+    void printSection(const std::string& title, const std::vector<StatusItem>& items,
+                      bool showChange) {
+        if (items.empty()) return;
+        std::cout << std::endl << title << std::endl;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            std::cout << "    ";
+            if (showChange) std::cout << items[i].change << ": ";
+            std::cout << items[i].path << std::endl;
+        }
     }
         void stageAll(GitRepository& repo) {
         std::vector<std::string> cwd = fs_.currentDirectoryPath();
