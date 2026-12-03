@@ -89,7 +89,7 @@ public:
         if (dir->contains(name)) throw CommandError("mkdir: '" + name + "' already exists");
         dir->addDirectory(name);
     }
-        void changeDirectory(const std::string& path) {
+    void changeDirectory(const std::string& path) {
         std::vector<std::string> next;
         if (!path.empty() && path[0] == '/') {
             // absolute path: start again from the root
@@ -115,6 +115,18 @@ public:
             next.push_back(part);
         }
         cwd_ = next;
+    }
+        std::vector<std::string> listNames() {
+        Directory* dir = currentDirectory();
+        std::vector<std::string> names;
+        for (std::size_t i = 0; i < dir->directories().size(); ++i) {
+            names.push_back(dir->directories()[i].name());
+        }
+        for (std::size_t i = 0; i < dir->files().size(); ++i) {
+            names.push_back(dir->files()[i].name());
+        }
+        sortNames(names);
+        return names;
     }
 private:
         Directory* currentDirectory() {
@@ -155,6 +167,20 @@ private:
         }
         parts.push_back(current);
         return parts;
+    }
+        // Simple selection sort, ascending by ASCII code.
+    static void sortNames(std::vector<std::string>& names) {
+        for (std::size_t i = 0; i + 1 < names.size(); ++i) {
+            std::size_t smallest = i;
+            for (std::size_t j = i + 1; j < names.size(); ++j) {
+                if (names[j] < names[smallest]) smallest = j;
+            }
+            if (smallest != i) {
+                std::string temp = names[i];
+                names[i] = names[smallest];
+                names[smallest] = temp;
+            }
+        }
     }
     Directory root_;
     std::vector<std::string> cwd_;  // empty means the root directory
@@ -257,6 +283,12 @@ private:
         if (command == "cd") {
             requireArgCount(command, args, 1);
             fs_.changeDirectory(args[0]);
+            return true;
+        }
+        if (command == "ls") {
+            requireArgCount(command, args, 0);
+            std::vector<std::string> names = fs_.listNames();
+            for (std::size_t i = 0; i < names.size(); ++i) std::cout << names[i] << std::endl;
             return true;
         }
         throw CommandError("command not found: " + command);
