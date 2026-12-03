@@ -367,11 +367,25 @@ public:
     const std::vector<std::string>& rootPath() const { return rootPath_; }
     const std::string& branch() const { return branch_; }
     Index& index() { return index_; }
+    bool headHas(const std::vector<std::string>& path) const {
+        for (std::size_t i = 0; i < head_.size(); ++i) {
+            if (head_[i].path() == path) return true;
+        }
+        return false;
+    }
+
+    const std::vector<std::string>* headFile(const std::vector<std::string>& path) const {
+        for (std::size_t i = 0; i < head_.size(); ++i) {
+            if (head_[i].path() == path) return &head_[i].lines();
+        }
+        return nullptr;
+    }
 
 private:
     std::vector<std::string> rootPath_;
     std::string branch_;
     Index index_;
+    std::vector<FileSnapshot> head_;   // files of the last commit
 };
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
@@ -546,7 +560,11 @@ private:
             else stageFile(repo, args[1]);
             return true;
         }
-
+        if (sub == "reset") {
+            if (args.size() != 2) throw CommandError("git reset: usage: git reset <FILE_NAME>");
+            unstageFile(repo, args[1]);
+            return true;
+        }
         throw CommandError("git: unknown command: " + sub);
     }
         void stageFile(GitRepository& repo, const std::string& name) {
@@ -566,6 +584,21 @@ private:
             return;
         }
         throw CommandError("git add: pathspec did not match any files: " + name);
+    }
+            void unstageFile(GitRepository& repo, const std::string& name) {
+        std::vector<std::string> absPath = fs_.currentDirectoryPath();
+        absPath.push_back(name);
+        std::vector<std::string> relPath = relativePath(repo.rootPath(), absPath);
+
+        if (repo.headHas(relPath)) {
+            repo.index().set(relPath, *repo.headFile(relPath));
+            return;
+        }
+        if (repo.index().has(relPath)) {
+            repo.index().remove(relPath);
+            return;
+        }
+        throw CommandError("git reset: '" + name + "' does not match any tracked file");
     }
         void stageAll(GitRepository& repo) {
         std::vector<std::string> cwd = fs_.currentDirectoryPath();
