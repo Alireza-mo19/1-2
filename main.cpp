@@ -104,6 +104,22 @@ public:
         if (file == nullptr) return lines;
         return file->lines();
     }
+        // All files inside a directory and its subdirectories (full paths).
+    void collectFiles(const std::vector<std::string>& dirPath,
+                      std::vector<std::vector<std::string> >& out) {
+        Directory* dir = directoryAt(dirPath);
+        if (dir == nullptr) return;
+        for (std::size_t i = 0; i < dir->files().size(); ++i) {
+            std::vector<std::string> path = dirPath;
+            path.push_back(dir->files()[i].name());
+            out.push_back(path);
+        }
+        for (std::size_t i = 0; i < dir->directories().size(); ++i) {
+            std::vector<std::string> path = dirPath;
+            path.push_back(dir->directories()[i].name());
+            collectFiles(path, out);
+        }
+    }
     void makeDirectory(const std::string& name) {
         if (!isValidName(name)) throw CommandError("mkdir: invalid directory name: " + name);
         Directory* dir = currentDirectory();
@@ -525,8 +541,9 @@ private:
         GitRepository& repo = repositories_[repoIndex];
 
         if (sub == "add") {
-            if (args.size() != 2) throw CommandError("git add: usage: git add <FILE_NAME>");
-            stageFile(repo, args[1]);
+            if (args.size() != 2) throw CommandError("git add: usage: git add <FILE_NAME> | git add .");
+            if (args[1] == ".") stageAll(repo);
+            else stageFile(repo, args[1]);
             return true;
         }
 
@@ -550,7 +567,26 @@ private:
         }
         throw CommandError("git add: pathspec did not match any files: " + name);
     }
+        void stageAll(GitRepository& repo) {
+        std::vector<std::string> cwd = fs_.currentDirectoryPath();
+        std::vector<std::vector<std::string> > files;
+        fs_.collectFiles(cwd, files);
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            repo.index().set(relativePath(repo.rootPath(), files[i]), fs_.readFileAt(files[i]));
+        }
 
+        // Files that are still in the index but no longer on disk were deleted.
+        std::vector<std::string> cwdRel = relativePath(repo.rootPath(), cwd);
+        std::vector<std::vector<std::string> > deleted;
+        for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
+            const std::vector<std::string>& entryPath = repo.index().entries()[i].path();
+            if (!isPrefix(cwdRel, entryPath)) continue;
+            std::vector<std::string> absPath = repo.rootPath();
+            for (std::size_t j = 0; j < entryPath.size(); ++j) absPath.push_back(entryPath[j]);
+            if (!fs_.fileExists(absPath)) deleted.push_back(entryPath);
+        }
+        for (std::size_t i = 0; i < deleted.size(); ++i) repo.index().remove(deleted[i]);
+    }
     static std::vector<std::string> relativePath(const std::vector<std::string>& root,
         const std::vector<std::string>& path) {
         std::vector<std::string> rel;
