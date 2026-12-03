@@ -135,6 +135,32 @@ public:
         if (dir->contains(name)) throw CommandError("touch: '" + name + "' already exists");
         dir->addFile(name);
     }
+        void writeFile(const std::string& name, const std::string& text) {
+        if (!isValidName(name)) throw CommandError("echo: invalid file name: " + name);
+        Directory* dir = currentDirectory();
+        File* file = dir->findFile(name);
+        if (file == nullptr) {
+            if (dir->findDirectory(name) != nullptr) {
+                throw CommandError("echo: '" + name + "' is a directory");
+            }
+            file = dir->addFile(name);
+        }
+        file->lines().clear();
+        file->lines().push_back(text);
+    }
+
+    void appendFile(const std::string& name, const std::string& text) {
+        if (!isValidName(name)) throw CommandError("echo: invalid file name: " + name);
+        Directory* dir = currentDirectory();
+        File* file = dir->findFile(name);
+        if (file == nullptr) {
+            if (dir->findDirectory(name) != nullptr) {
+                throw CommandError("echo: '" + name + "' is a directory");
+            }
+            file = dir->addFile(name);
+        }
+        file->lines().push_back(text);
+    }
 private:
         Directory* currentDirectory() {
         return directoryAt(cwd_);
@@ -301,6 +327,14 @@ private:
         if (command == "touch") {
             requireArgCount(command, args, 1);
             fs_.createFile(args[0]);
+            return true;
+        }
+        if (command == "echo") {
+            if (args.size() != 3 || (args[1] != ">" && args[1] != ">>")) {
+                throw CommandError("echo: usage: echo \"TEXT\" > FILE   or   echo \"TEXT\" >> FILE");
+            }
+            if (args[1] == ">") fs_.writeFile(args[2], args[0]);
+            else fs_.appendFile(args[2], args[0]);
             return true;
         }
         throw CommandError("command not found: " + command);
