@@ -658,11 +658,11 @@ private:
         }
         throw CommandError("git reset: '" + name + "' does not match any tracked file");
     }
-            void printStatus(GitRepository& repo) {
+    void printStatus(GitRepository& repo) {
         std::cout << "On branch " << repo.branch() << std::endl;
 
         std::vector<StatusItem> staged;
-
+        std::vector<StatusItem> modified;
         // The staging area compared with the last commit.
         for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
             const FileSnapshot& entry = repo.index().entries()[i];
@@ -683,8 +683,27 @@ private:
         }
         sortStatusItems(staged);
         printSection("Staged changes:", staged, true);
-
-        if (staged.empty() && workingTreeIsClean(repo)) {
+                // The working directory compared with the staging area.
+        for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
+            const FileSnapshot& entry = repo.index().entries()[i];
+            std::vector<std::string> absPath = repo.rootPath();
+            for (std::size_t j = 0; j < entry.path().size(); ++j) {
+                absPath.push_back(entry.path()[j]);
+            }
+            StatusItem item;
+            item.path = joinPath(entry.path());
+            if (!fs_.fileExists(absPath)) {
+                item.change = "deleted";
+            } else if (fs_.readFileAt(absPath) != entry.lines()) {
+                item.change = "modified";
+            } else {
+                continue;
+            }
+            modified.push_back(item);
+        }
+        sortStatusItems(modified);
+        printSection("Modified (not staged):", modified, true);
+        if (staged.empty() && modified.empty() && workingTreeIsClean(repo)) {
             std::cout << "nothing to commit, working tree clean" << std::endl;
         }
     }
