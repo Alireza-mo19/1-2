@@ -12,6 +12,83 @@ public:
     explicit CommandError(const std::string& message) : std::runtime_error(message) {}
 };
 
+// A text file: only its name and its lines are stored.
+class File {
+public:
+    explicit File(const std::string& name) : name_(name) {}
+
+    const std::string& name() const { return name_; }
+
+    std::vector<std::string>& lines() { return lines_; }
+    const std::vector<std::string>& lines() const { return lines_; }
+
+private:
+    std::string name_;
+    std::vector<std::string> lines_;
+};
+
+// A directory: a name plus its child directories and files.
+class Directory {
+public:
+    explicit Directory(const std::string& name) : name_(name) {}
+
+    const std::string& name() const { return name_; }
+
+    Directory* findDirectory(const std::string& name) {
+        for (std::size_t i = 0; i < dirs_.size(); ++i) {
+            if (dirs_[i].name() == name) return &dirs_[i];
+        }
+        return nullptr;
+    }
+
+    File* findFile(const std::string& name) {
+        for (std::size_t i = 0; i < files_.size(); ++i) {
+            if (files_[i].name() == name) return &files_[i];
+        }
+        return nullptr;
+    }
+
+    bool contains(const std::string& name) {
+        return findDirectory(name) != nullptr || findFile(name) != nullptr;
+    }
+
+    Directory* addDirectory(const std::string& name) {
+        dirs_.push_back(Directory(name));
+        return &dirs_.back();
+    }
+
+    File* addFile(const std::string& name) {
+        files_.push_back(File(name));
+        return &files_.back();
+    }
+
+    std::vector<Directory>& directories() { return dirs_; }
+    std::vector<File>& files() { return files_; }
+
+private:
+    std::string name_;
+    std::vector<Directory> dirs_;
+    std::vector<File> files_;
+};
+
+// The whole in-memory tree plus the current working directory.
+class VirtualFileSystem {
+public:
+    VirtualFileSystem() : root_("/") {}
+
+    // "/" for the root, "/a/b" for a nested directory.
+    std::string currentPath() const {
+        if (cwd_.empty()) return "/";
+        std::string path;
+        for (std::size_t i = 0; i < cwd_.size(); ++i) path += "/" + cwd_[i];
+        return path;
+    }
+
+private:
+    Directory root_;
+    std::vector<std::string> cwd_;  // empty means the root directory
+};
+
 // Splits a command line into tokens.
 // Double quotes group a text with spaces into one token, and > / >> become tokens.
 class CommandLine {
@@ -90,14 +167,31 @@ private:
         if (tokens.empty()) return true;
 
         const std::string& command = tokens[0];
+        std::vector<std::string> args(tokens.begin() + 1, tokens.end());
 
         if (command == "exit") {
-            if (tokens.size() > 1) throw CommandError("exit does not take any argument");
+            requireArgCount(command, args, 0);
             return false;
+        }
+        if (command == "pwd") {
+            requireArgCount(command, args, 0);
+            std::cout << fs_.currentPath() << std::endl;
+            return true;
         }
 
         throw CommandError("command not found: " + command);
     }
+
+    static void requireArgCount(const std::string& command,
+                                const std::vector<std::string>& args,
+                                std::size_t expected) {
+        if (args.size() == expected) return;
+        std::string message = command + " expects " + std::to_string(expected) + " argument";
+        if (expected != 1) message += "s";
+        throw CommandError(message);
+    }
+
+    VirtualFileSystem fs_;
 };
 
 } // namespace
