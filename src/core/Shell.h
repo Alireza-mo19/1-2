@@ -6,7 +6,6 @@
 #include "FileSystem.h"
 #include "Git.h"
 
-// The interactive shell: reads one command line at a time, runs it and prints the result.
 class Shell {
 public:
     void run();
@@ -17,7 +16,6 @@ private:
         std::string change;
     };
 
-    // Returns false when the shell must stop.
     bool execute(const std::string& line);
     static void requireArgCount(const std::string& command,
                                 const std::vector<std::string>& args,
@@ -34,10 +32,22 @@ private:
     bool workingTreeIsClean(GitRepository& repo);
     void printLog(GitRepository& repo);
     void printStatus(GitRepository& repo);
-    void printSection(const std::string& title, const std::vector<StatusItem>& items,
-                      bool showChange);
+    void printSection(const std::string& title, const std::vector<StatusItem>& items, bool showChange);
 
-    // helpers
+    // Phase 2 Commands
+    void branchCommand(GitRepository& repo, const std::vector<std::string>& args);
+    void checkoutCommand(GitRepository& repo, const std::vector<std::string>& args);
+    void diffCommand(GitRepository& repo, const std::vector<std::string>& args);
+    void mergeCommand(GitRepository& repo, const std::vector<std::string>& args);
+
+    // Phase 2 Helpers
+    bool hasUncommittedChanges(GitRepository& repo);
+    void restoreWorkspace(GitRepository& repo, const std::vector<FileSnapshot>& snapshot);
+    void writeFileAt(const std::vector<std::string>& absPath, const std::vector<std::string>& lines);
+    int findMergeBase(GitRepository& repo, int a, int b);
+    void collectAncestors(GitRepository& repo, int id, std::vector<int>& out);
+
+    // General helpers
     static std::string joinPath(const std::vector<std::string>& parts);
     static void sortStatusItems(std::vector<StatusItem>& items);
     static std::string currentTime();
