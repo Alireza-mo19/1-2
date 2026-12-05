@@ -33,6 +33,7 @@ public:
     const std::vector<std::string>* find(const std::vector<std::string>& path) const;
     void set(const std::vector<std::string>& path, const std::vector<std::string>& lines);
     void remove(const std::vector<std::string>& path);
+    void clear();
     const std::vector<FileSnapshot>& entries() const { return entries_; }
 private:
     std::vector<FileSnapshot> entries_;

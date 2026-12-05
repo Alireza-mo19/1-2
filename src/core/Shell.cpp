@@ -413,7 +413,12 @@ void Shell::restoreWorkspace(GitRepository& repo, const std::vector<FileSnapshot
         writeFileAt(absPath, snapshot[i].lines());
     }
 }
-
+void Shell::syncIndex(GitRepository& repo, const std::vector<FileSnapshot>& snapshot) {
+    repo.index().clear();
+    for (std::size_t i = 0; i < snapshot.size(); ++i) {
+        repo.index().set(snapshot[i].path(), snapshot[i].lines());
+    }
+}
 void Shell::branchCommand(GitRepository& repo, const std::vector<std::string>& args) {
     if (args.size() == 1) {
         std::vector<std::string> names;
@@ -465,6 +470,7 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
         if (!c) throw CommandError("commit not found");
         repo.setDetached(true, cid);
         restoreWorkspace(repo, c->files());
+        syncIndex(repo, c->files());
         std::cout << "Note: switching to '" << cid << "'.\nYou are in 'detached HEAD' state." << std::endl;
     } else {
         for (std::size_t i = 0; i < repo.branches().size(); ++i) {
@@ -474,7 +480,9 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
                 }
                 repo.setCurrentBranchIndex(i);
                 repo.setDetached(false);
-                restoreWorkspace(repo, repo.head());
+                std::vector<FileSnapshot> snapshot = repo.head();
+                restoreWorkspace(repo, snapshot);
+                syncIndex(repo, snapshot);
                 std::cout << "Switched to branch '" << target << "'" << std::endl;
                 return;
             }
@@ -550,7 +558,9 @@ void Shell::mergeCommand(GitRepository& repo, const std::vector<std::string>& ar
 
     if (curIsAncestor) {
         repo.branches()[repo.currentBranchIndex()].setHeadCommitId(tgtId);
-        restoreWorkspace(repo, repo.head());
+        std::vector<FileSnapshot> snapshot = repo.head();
+        restoreWorkspace(repo, snapshot);
+        syncIndex(repo, snapshot);
         std::cout << "Fast-forward" << std::endl;
         return;
     }
@@ -649,6 +659,7 @@ void Shell::mergeCommand(GitRepository& repo, const std::vector<std::string>& ar
     std::vector<int> parents; parents.push_back(curId); parents.push_back(tgtId);
     Commit commit(id, parents, "Merge branch '" + args[1] + "' into " + repo.currentBranchName(), config_.name(), config_.email(), currentTime(), merged);
     repo.addCommit(commit);
-    restoreWorkspace(repo, repo.head());
+    restoreWorkspace(repo, merged);
+    syncIndex(repo, merged);
     std::cout << "Merge made by the 'recursive' strategy." << std::endl;
 }

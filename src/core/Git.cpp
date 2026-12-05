@@ -20,6 +20,10 @@ void Index::remove(const std::vector<std::string>& path) {
     }
 }
 
+void Index::clear() {
+    entries_.clear();
+}
+
 GitRepository::GitRepository(const std::vector<std::string>& rootPath)
     : rootPath_(rootPath), currentBranchIndex_(0), isDetached_(false), 
       detachedCommitId_(0), isMerging_(false), mergeTargetId_(0) {
