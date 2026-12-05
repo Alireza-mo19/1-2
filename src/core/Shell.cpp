@@ -437,6 +437,7 @@ void Shell::restoreWorkspace(GitRepository& repo, const std::vector<FileSnapshot
         writeFileAt(absPath, snapshot[i].lines());
     }
 }
+void checkUntrackedCollisions(GitRepository& repo, const std::vector<FileSnapshot>& snapshot);
 void Shell::syncIndex(GitRepository& repo, const std::vector<FileSnapshot>& snapshot) {
     repo.index().clear();
     for (std::size_t i = 0; i < snapshot.size(); ++i) {
@@ -492,7 +493,6 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
         int cid = std::stoi(target);
         const Commit* c = repo.findCommit(cid);
         if (!c) throw CommandError("commit not found");
-        checkUntrackedCollisions(repo, c->files());
         repo.setDetached(true, cid);
         restoreWorkspace(repo, c->files());
         syncIndex(repo, c->files());
@@ -503,13 +503,17 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
                 if (!repo.isDetached() && repo.currentBranchName() == target) {
                     std::cout << "'" << target << "'" << std::endl; return;
                 }
-                const Commit* targetCommit = repo.findCommit(repo.branches()[i].headCommitId());
-                if (targetCommit == nullptr) throw CommandError("branch has no commits");
-                checkUntrackedCollisions(repo, targetCommit->files());
                 repo.setCurrentBranchIndex(i);
                 repo.setDetached(false);
-                restoreWorkspace(repo, targetCommit->files());
-                syncIndex(repo, targetCommit->files());
+                const Commit* c = repo.findCommit(cid);
+                if (!c) throw CommandError("commit not found");
+                checkUntrackedCollisions(repo, c->files());
+                repo.setDetached(true, cid);
+                restoreWorkspace(repo, c->files());
+                syncIndex(repo, c->files());
+                std::vector<FileSnapshot> snapshot = repo.head();
+                restoreWorkspace(repo, snapshot);
+                syncIndex(repo, snapshot);
                 std::cout << "Switched to branch '" << target << "'" << std::endl;
                 return;
             }
@@ -576,7 +580,28 @@ void Shell::mergeCommand(GitRepository& repo, const std::vector<std::string>& ar
     
     int curId = repo.currentHeadCommitId();
     int tgtId = repo.branches()[targetIdx].headCommitId();
-    
+    if (tgtId == 0) { std::cout << "Already up to date" << std::endl; return; }
+if (curId == tgtId) { std::cout << "Already up to date" << std::endl; return; }
+
+// 1) پیش‌شرط: تغییرات کامیت‌نشده — قبل از هر کاری
+if (hasUncommittedChanges(repo))
+    throw CommandError("cannot merge: you have uncommitted changes");
+
+// 2) تشخیص ancestor بودن HEAD فعلی نسبت به شاخه هدف
+std::vector<int> ancTgt;
+collectAncestors(repo, tgtId, ancTgt);
+bool curIsAncestor = false;
+for (std::size_t i = 0; i < ancTgt.size(); ++i)
+    if (ancTgt[i] == curId) { curIsAncestor = true; break; }
+
+if (curIsAncestor) {
+    repo.branches()[repo.currentBranchIndex()].setHeadCommitId(tgtId);
+    std::vector<FileSnapshot> snapshot = repo.head();
+    restoreWorkspace(repo, snapshot);
+    syncIndex(repo, snapshot);
+    std::cout << "Fast-forward" << std::endl;
+    return;
+}
     if (tgtId == 0 || curId == tgtId) { std::cout << "Already up to date" << std::endl; return; }
     
     std::vector<int> ancTgt; collectAncestors(repo, tgtId, ancTgt);
@@ -592,7 +617,6 @@ void Shell::mergeCommand(GitRepository& repo, const std::vector<std::string>& ar
         return;
     }
 
-    if (hasUncommittedChanges(repo)) throw CommandError("cannot merge: you have uncommitted changes");
     
     int baseId = findMergeBase(repo, curId, tgtId);
     std::vector<FileSnapshot> baseSnap, curSnap, tgtSnap;
