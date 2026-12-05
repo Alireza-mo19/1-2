@@ -48,7 +48,7 @@ private:
     void writeFileAt(const std::vector<std::string>& absPath, const std::vector<std::string>& lines);
     int findMergeBase(GitRepository& repo, int a, int b);
     void collectAncestors(GitRepository& repo, int id, std::vector<int>& out);
-
+    static bool isValidBranchName(const std::string& name);
     // General helpers
     static std::string joinPath(const std::vector<std::string>& parts);
     static void sortStatusItems(std::vector<StatusItem>& items);

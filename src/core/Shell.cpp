@@ -444,6 +444,19 @@ void Shell::syncIndex(GitRepository& repo, const std::vector<FileSnapshot>& snap
         repo.index().set(snapshot[i].path(), snapshot[i].lines());
     }
 }
+bool Shell::isValidBranchName(const std::string& name) {
+    if (name.empty()) return false;
+    bool allDigits = true;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+        if (!ok) return false;
+        if (c < '0' || c > '9') allDigits = false;
+    }
+    if (allDigits) return false;   // فقط ارقام مجاز نیست
+    return true;
+}
 void Shell::branchCommand(GitRepository& repo, const std::vector<std::string>& args) {
     if (args.size() == 1) {
         std::vector<std::string> names;
@@ -459,12 +472,15 @@ void Shell::branchCommand(GitRepository& repo, const std::vector<std::string>& a
             std::cout << names[i] << std::endl;
         }
     } else if (args.size() == 2 && args[1] != "-d") {
-        if (repo.currentHeadCommitId() == 0) throw CommandError("cannot create branch: no commits yet");
-        for (std::size_t i = 0; i < repo.branches().size(); ++i) {
-            if (repo.branches()[i].name() == args[1]) throw CommandError("branch already exists");
-        }
-        repo.branches().push_back(Branch(args[1], repo.currentHeadCommitId()));
-    } else if (args.size() == 3 && args[1] == "-d") {
+    if (!isValidBranchName(args[1]))
+        throw CommandError("git branch: invalid branch name: " + args[1]);
+    if (repo.currentHeadCommitId() == 0) throw CommandError("cannot create branch: no commits yet");
+    for (std::size_t i = 0; i < repo.branches().size(); ++i) {
+        if (repo.branches()[i].name() == args[1]) throw CommandError("branch already exists");
+    }
+    repo.branches().push_back(Branch(args[1], repo.currentHeadCommitId()));
+    }
+     else if (args.size() == 3 && args[1] == "-d") {
         bool found = false;
         for (std::size_t i = 0; i < repo.branches().size(); ++i) {
             if (repo.branches()[i].name() == args[2]) {
@@ -486,42 +502,43 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
     if (hasUncommittedChanges(repo)) throw CommandError("cannot checkout: you have uncommitted changes");
 
     std::string target = args[1];
-    bool isNum = true;
-    for (std::size_t i = 0; i < target.size(); ++i) if (!isdigit(target[i])) isNum = false;
+    bool isNum = !target.empty();
+    for (std::size_t i = 0; i < target.size(); ++i) if (!isdigit(target[i])) { isNum = false; break; }
 
     if (isNum) {
         int cid = std::stoi(target);
         const Commit* c = repo.findCommit(cid);
         if (!c) throw CommandError("commit not found");
+        checkUntrackedCollisions(repo, c->files());
         repo.setDetached(true, cid);
         restoreWorkspace(repo, c->files());
         syncIndex(repo, c->files());
         std::cout << "Note: switching to '" << cid << "'.\nYou are in 'detached HEAD' state." << std::endl;
-    } else {
-        for (std::size_t i = 0; i < repo.branches().size(); ++i) {
-            if (repo.branches()[i].name() == target) {
-                if (!repo.isDetached() && repo.currentBranchName() == target) {
-                    std::cout << "'" << target << "'" << std::endl; return;
-                }
-                repo.setCurrentBranchIndex(i);
-                repo.setDetached(false);
-                const Commit* c = repo.findCommit(cid);
-                if (!c) throw CommandError("commit not found");
-                checkUntrackedCollisions(repo, c->files());
-                repo.setDetached(true, cid);
-                restoreWorkspace(repo, c->files());
-                syncIndex(repo, c->files());
-                std::vector<FileSnapshot> snapshot = repo.head();
-                restoreWorkspace(repo, snapshot);
-                syncIndex(repo, snapshot);
-                std::cout << "Switched to branch '" << target << "'" << std::endl;
+        return;
+    }
+
+    if (!isValidBranchName(target))
+        throw CommandError("git checkout: invalid branch name: " + target);
+
+    for (std::size_t i = 0; i < repo.branches().size(); ++i) {
+        if (repo.branches()[i].name() == target) {
+            if (!repo.isDetached() && repo.currentBranchName() == target) {
+                std::cout << "Already on '" << target << "'" << std::endl;
                 return;
             }
+            const Commit* targetCommit = repo.findCommit(repo.branches()[i].headCommitId());
+            if (targetCommit == nullptr) throw CommandError("branch has no commits");
+            checkUntrackedCollisions(repo, targetCommit->files());
+            repo.setCurrentBranchIndex(i);
+            repo.setDetached(false);
+            restoreWorkspace(repo, targetCommit->files());
+            syncIndex(repo, targetCommit->files());
+            std::cout << "Switched to branch '" << target << "'" << std::endl;
+            return;
         }
-        throw CommandError("branch not found");
     }
+    throw CommandError("branch not found");
 }
-
 void Shell::diffCommand(GitRepository& repo, const std::vector<std::string>& args) {
     if (args.size() != 2) throw CommandError("git diff: usage: git diff <FILE_NAME>");
     std::vector<std::string> absPath = fs_.currentDirectoryPath();
@@ -602,20 +619,20 @@ if (curIsAncestor) {
     std::cout << "Fast-forward" << std::endl;
     return;
 }
-    if (tgtId == 0 || curId == tgtId) { std::cout << "Already up to date" << std::endl; return; }
+    // if (tgtId == 0 || curId == tgtId) { std::cout << "Already up to date" << std::endl; return; }
     
-    std::vector<int> ancTgt; collectAncestors(repo, tgtId, ancTgt);
-    bool curIsAncestor = false;
-    for (std::size_t i = 0; i < ancTgt.size(); ++i) if (ancTgt[i] == curId) curIsAncestor = true;
+    // std::vector<int> ancTgt; collectAncestors(repo, tgtId, ancTgt);
+    // bool curIsAncestor = false;
+    // for (std::size_t i = 0; i < ancTgt.size(); ++i) if (ancTgt[i] == curId) curIsAncestor = true;
 
-    if (curIsAncestor) {
-        repo.branches()[repo.currentBranchIndex()].setHeadCommitId(tgtId);
-        std::vector<FileSnapshot> snapshot = repo.head();
-        restoreWorkspace(repo, snapshot);
-        syncIndex(repo, snapshot);
-        std::cout << "Fast-forward" << std::endl;
-        return;
-    }
+    // if (curIsAncestor) {
+    //     repo.branches()[repo.currentBranchIndex()].setHeadCommitId(tgtId);
+    //     std::vector<FileSnapshot> snapshot = repo.head();
+    //     restoreWorkspace(repo, snapshot);
+    //     syncIndex(repo, snapshot);
+    //     std::cout << "Fast-forward" << std::endl;
+    //     return;
+    // }
 
     
     int baseId = findMergeBase(repo, curId, tgtId);
@@ -693,17 +710,25 @@ if (curIsAncestor) {
         }
     }
 
-    if (!conflicts.empty()) {
-        std::cout << "Automatic merge failed; fix conflicts and then commit the result." << std::endl;
-        restoreWorkspace(repo, merged); 
-        repo.setMerging(true);
-        repo.setMergeTargetId(tgtId);
-        for (std::size_t i = 0; i < conflicts.size(); ++i) {
-            for (std::size_t j = 0; j < allPaths.size(); ++j) {
-                if (joinPath(allPaths[j]) == conflicts[i]) repo.index().remove(allPaths[j]);
-            }
-        }
-        return;
+  if (!conflicts.empty()) {
+    std::cout << "Automatic merge failed; fix conflicts and then commit the result." << std::endl;
+    restoreWorkspace(repo, merged);
+    repo.setMerging(true);
+    repo.setMergeTargetId(tgtId);
+
+    // فایل‌های بدون تداخل را stage کن
+    repo.index().clear();
+    for (std::size_t i = 0; i < merged.size(); ++i) {
+        bool isConflict = false;
+        std::string p = joinPath(merged[i].path());
+        for (std::size_t c = 0; c < conflicts.size(); ++c)
+            if (conflicts[c] == p) { isConflict = true; break; }
+        if (!isConflict) repo.index().set(merged[i].path(), merged[i].lines());
+    }
+
+    // فایل‌های conflict باید حاوی marker باشند (که merged همین‌طور است)،
+    // ولی نباید در index باشند تا commit خطا بدهد.
+    return;
     }
 
     int id = repo.lastCommitId() + 1;
