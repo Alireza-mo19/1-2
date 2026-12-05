@@ -44,6 +44,7 @@ private:
     bool hasUncommittedChanges(GitRepository& repo);
     void restoreWorkspace(GitRepository& repo, const std::vector<FileSnapshot>& snapshot);
     void syncIndex(GitRepository& repo, const std::vector<FileSnapshot>& snapshot);
+    void checkUntrackedCollisions(GitRepository& repo, const std::vector<FileSnapshot>& snapshot);
     void writeFileAt(const std::vector<std::string>& absPath, const std::vector<std::string>& lines);
     int findMergeBase(GitRepository& repo, int a, int b);
     void collectAncestors(GitRepository& repo, int id, std::vector<int>& out);

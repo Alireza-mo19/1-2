@@ -365,8 +365,30 @@ bool Shell::isPrefix(const std::vector<std::string>& prefix, const std::vector<s
 // ============================================================
 
 bool Shell::hasUncommittedChanges(GitRepository& repo) {
-    if (!repo.indexMatchesHead()) return true;
-    return !workingTreeIsClean(repo);
+    if (!repo.indexMatchesHead()) return true;   // staged changes
+    for (std::size_t i = 0; i < repo.index().entries().size(); ++i) {
+        const FileSnapshot& entry = repo.index().entries()[i];
+        std::vector<std::string> absPath = repo.rootPath();
+        for (std::size_t j = 0; j < entry.path().size(); ++j) absPath.push_back(entry.path()[j]);
+        if (!fs_.fileExists(absPath)) return true;                       // tracked file deleted
+        if (fs_.readFileAt(absPath) != entry.lines()) return true;       // tracked file modified
+    }
+    // Untracked files are ignored on purpose: they do not block a checkout.
+    return false;
+}
+
+void Shell::checkUntrackedCollisions(GitRepository& repo, const std::vector<FileSnapshot>& snapshot) {
+    std::vector<std::vector<std::string> > files;
+    fs_.collectFiles(repo.rootPath(), files);
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        std::vector<std::string> rel = relativePath(repo.rootPath(), files[i]);
+        if (repo.index().has(rel)) continue;   // tracked files are replaced by the target snapshot
+        for (std::size_t j = 0; j < snapshot.size(); ++j) {
+            if (snapshot[j].path() == rel) {
+                throw CommandError("checkout: untracked file would be overwritten: " + joinPath(rel));
+            }
+        }
+    }
 }
 
 void Shell::writeFileAt(const std::vector<std::string>& absPath, const std::vector<std::string>& lines) {
@@ -396,6 +418,8 @@ void Shell::restoreWorkspace(GitRepository& repo, const std::vector<FileSnapshot
     fs_.collectFiles(repo.rootPath(), allFiles);
     for (std::size_t k = 0; k < allFiles.size(); ++k) {
         std::vector<std::string> absPath = allFiles[k];
+        std::vector<std::string> rel = relativePath(repo.rootPath(), absPath);
+        if (!repo.index().has(rel)) continue;   // keep untracked files untouched
         std::string name = absPath.back();
         std::vector<std::string> parent = absPath;
         parent.pop_back();
@@ -468,6 +492,7 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
         int cid = std::stoi(target);
         const Commit* c = repo.findCommit(cid);
         if (!c) throw CommandError("commit not found");
+        checkUntrackedCollisions(repo, c->files());
         repo.setDetached(true, cid);
         restoreWorkspace(repo, c->files());
         syncIndex(repo, c->files());
@@ -478,11 +503,13 @@ void Shell::checkoutCommand(GitRepository& repo, const std::vector<std::string>&
                 if (!repo.isDetached() && repo.currentBranchName() == target) {
                     std::cout << "'" << target << "'" << std::endl; return;
                 }
+                const Commit* targetCommit = repo.findCommit(repo.branches()[i].headCommitId());
+                if (targetCommit == nullptr) throw CommandError("branch has no commits");
+                checkUntrackedCollisions(repo, targetCommit->files());
                 repo.setCurrentBranchIndex(i);
                 repo.setDetached(false);
-                std::vector<FileSnapshot> snapshot = repo.head();
-                restoreWorkspace(repo, snapshot);
-                syncIndex(repo, snapshot);
+                restoreWorkspace(repo, targetCommit->files());
+                syncIndex(repo, targetCommit->files());
                 std::cout << "Switched to branch '" << target << "'" << std::endl;
                 return;
             }
